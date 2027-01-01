@@ -1,0 +1,57 @@
+name: webOSIPKManager
+options:
+  bundleIdPrefix: app.webosipk
+  deploymentTarget:
+    iOS: "26.0"
+  xcodeVersion: "26.0"
+  createIntermediateGroups: true
+  generateEmptyDirectories: false
+
+packages:
+  libssh2-spm:
+    url: https://github.com/Lakr233/libssh2-spm.git
+    from: "2.0.3"
+
+settings:
+  base:
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    SWIFT_VERSION: "5.10"
+    IPHONEOS_DEPLOYMENT_TARGET: "26.0"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    SUPPORTS_MACCATALYST: NO
+    CODE_SIGNING_ALLOWED: NO
+    CODE_SIGNING_REQUIRED: NO
+    CODE_SIGN_IDENTITY: ""
+    ENABLE_BITCODE: NO
+    SWIFT_OPTIMIZATION_LEVEL: "-O"
+    DEAD_CODE_STRIPPING: YES
+    GENERATE_INFOPLIST_FILE: NO
+
+targets:
+  webOSIPKManager:
+    type: application
+    platform: iOS
+    deploymentTarget: "26.0"
+    sources:
+      - path: webOSIPKManager
+        excludes:
+          - "**/*.md"
+          - "Resources/Info.plist"
+    dependencies:
+      - package: libssh2-spm
+        product: CSSH2
+      - sdk: libz.tbd
+      - sdk: Security.framework
+      - sdk: Network.framework
+    settings:
+      base:
+        PRODUCT_NAME: webOSIPKManager
+        PRODUCT_BUNDLE_IDENTIFIER: app.webosipk.manager
+        MARKETING_VERSION: "1.0.0"
+        CURRENT_PROJECT_VERSION: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        INFOPLIST_FILE: webOSIPKManager/Resources/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        SWIFT_EMIT_LOC_STRINGS: NO
