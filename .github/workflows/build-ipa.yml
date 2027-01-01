@@ -1,4 +1,4 @@
-name: Build webOS IPK Manager IPA (1.0.0)
+name: Build webOS IPK Manager IPA (1.0.1)
 
 on:
   workflow_dispatch:
@@ -67,7 +67,7 @@ jobs:
           rm -rf "$STAGE" dist
           mkdir -p "$STAGE/Payload" dist
           cp -R "$APP" "$STAGE/Payload/webOSIPKManager.app"
-          OUT="$PWD/dist/webOSIPKManager-1.0.0-unsigned.ipa"
+          OUT="$PWD/dist/webOSIPKManager-1.0.1-unsigned.ipa"
           (cd "$STAGE" && zip -qry "$OUT" Payload)
           shasum -a 256 "$OUT" > "$OUT.sha256"
 
@@ -81,7 +81,7 @@ jobs:
       - name: Upload unsigned IPA artifact
         uses: actions/upload-artifact@v4
         with:
-          name: webOSIPKManager-1.0.0-unsigned-ipa
+          name: webOSIPKManager-1.0.1-unsigned-ipa
           path: |
             dist/*.ipa
             dist/*.ipa.sha256

@@ -1,36 +1,39 @@
 import SwiftUI
-import UniformTypeIdentifiers
 
 struct PackagesView: View {
     @Environment(AppStore.self) private var store
     @State private var showImporter = false
+    @State private var isImporting = false
     @State private var installTarget: IPKPackage?
     @State private var errorMessage: String?
-
-    private let ipkTypes: [UTType] = {
-        var types: [UTType] = [.data, .archive, .item]
-        if let ipk = UTType(filenameExtension: "ipk") {
-            types.insert(ipk, at: 0)
-        }
-        return types
-    }()
 
     var body: some View {
         NavigationStack {
             List {
-                if store.packages.isEmpty {
+                if isImporting {
+                    Section {
+                        HStack(spacing: 12) {
+                            ProgressView()
+                            Text("Importing .ipk package…")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+
+                if store.packages.isEmpty && !isImporting {
                     Section {
                         ContentUnavailableView {
                             Label("No IPK Packages", systemImage: "shippingbox")
                         } description: {
-                            Text("Import one or more .ipk files from the Files app. Package metadata (ID, version, size) is parsed locally on your iPhone.")
+                            Text("Import one or more .ipk files from the Files app, or open an .ipk directly from Safari or Files. Metadata is parsed locally on your iPhone.")
                         } actions: {
                             Button("Import .ipk") { showImporter = true }
                                 .buttonStyle(.borderedProminent)
                         }
                         .listRowBackground(Color.clear)
                     }
-                } else {
+                } else if !store.packages.isEmpty {
                     Section("Imported Packages (\(store.packages.count))") {
                         ForEach(store.packages) { pkg in
                             packageRow(pkg)
@@ -53,25 +56,20 @@ struct PackagesView: View {
                     } label: {
                         Label("Import", systemImage: "plus")
                     }
+                    .disabled(isImporting)
                 }
             }
-            .fileImporter(
-                isPresented: $showImporter,
-                allowedContentTypes: ipkTypes,
-                allowsMultipleSelection: true
-            ) { result in
-                switch result {
-                case .success(let urls):
-                    for url in urls {
-                        do {
-                            _ = try store.importIPK(from: url)
-                        } catch {
-                            errorMessage = error.localizedDescription
-                        }
+            .sheet(isPresented: $showImporter) {
+                IPKDocumentPicker(
+                    onPick: { urls in
+                        showImporter = false
+                        Task { await handleImportedURLs(urls) }
+                    },
+                    onCancel: {
+                        showImporter = false
                     }
-                case .failure(let err):
-                    errorMessage = err.localizedDescription
-                }
+                )
+                .ignoresSafeArea()
             }
             .sheet(item: $installTarget) { pkg in
                 InstallSheet(package: pkg)
@@ -84,6 +82,24 @@ struct PackagesView: View {
             } message: {
                 Text(errorMessage ?? "")
             }
+        }
+    }
+
+    private func handleImportedURLs(_ urls: [URL]) async {
+        guard !urls.isEmpty else { return }
+        isImporting = true
+        defer { isImporting = false }
+
+        var errors: [String] = []
+        for url in urls {
+            do {
+                _ = try await store.importIPKAsync(from: url)
+            } catch {
+                errors.append(error.localizedDescription)
+            }
+        }
+        if !errors.isEmpty {
+            errorMessage = errors.joined(separator: "\n")
         }
     }
 

@@ -45,7 +45,7 @@ final class AppStore {
         }
 
         var updated = profile
-        updated.hasStoredKey = (KeychainStore.load(for: profile.id, kind: .privateKey) != nil)
+        updated.hasStoredKey = (KeychainStore.load(for: profile.id, kind: .privateKey)?.isEmpty == false)
         if let idx = profiles.firstIndex(where: { $0.id == profile.id }) {
             profiles[idx] = updated
         } else {
@@ -82,42 +82,103 @@ final class AppStore {
         return WebOSCredentials(host: profile.host, port: profile.port, username: profile.username, privateKeyPEM: key, passphrase: pass)
     }
 
-    // MARK: - IPK Packages
-
-    func importIPK(from securityScopedURL: URL) throws -> IPKPackage {
-        let scoped = securityScopedURL.startAccessingSecurityScopedResource()
-        defer { if scoped { securityScopedURL.stopAccessingSecurityScopedResource() } }
-
-        let origName = securityScopedURL.lastPathComponent
-        guard origName.lowercased().hasSuffix(".ipk") else {
-            throw WebOSIPKError.invalidIPK("File must have the .ipk extension.")
+    /// Resolves credentials and automatically fetches/caches `webos_rsa` from `:9991`
+    /// in the background if the key is missing or `forceRefreshKey` is requested.
+    func resolveCredentials(for profile: TVProfile, forceRefreshKey: Bool = false) async throws -> WebOSCredentials {
+        let pass = KeychainStore.load(for: profile.id, kind: .passphrase)
+        if profile.usesPasswordOnly {
+            guard let pass, !pass.isEmpty else { throw WebOSIPKError.missingCredentials }
+            return WebOSCredentials(
+                host: profile.host,
+                port: profile.port,
+                username: profile.username,
+                privateKeyPEM: nil,
+                passphrase: pass
+            )
         }
 
-        let safeBase = origName
-            .replacingOccurrences(of: "/", with: "_")
-            .replacingOccurrences(of: " ", with: "_")
-        let localName = "\(Int(Date().timeIntervalSince1970))_\(safeBase)"
-        let dest = packagesDir.appendingPathComponent(localName)
+        if !forceRefreshKey, let savedKey = KeychainStore.load(for: profile.id, kind: .privateKey), !savedKey.isEmpty {
+            return WebOSCredentials(
+                host: profile.host,
+                port: profile.port,
+                username: profile.username,
+                privateKeyPEM: savedKey,
+                passphrase: pass
+            )
+        }
 
-        try? FileManager.default.removeItem(at: dest)
-        try FileManager.default.copyItem(at: securityScopedURL, to: dest)
-
-        let attrs = try FileManager.default.attributesOfItem(atPath: dest.path)
-        let fileSize = (attrs[.size] as? NSNumber)?.int64Value ?? 0
-
-        let parsed = IPKParser.inspect(fileURL: dest)
-        let pkg = IPKPackage(
-            localFilename: localName,
-            originalFilename: origName,
-            packageId: parsed.packageId,
-            displayName: parsed.displayName ?? (origName as NSString).deletingPathExtension,
-            version: parsed.version,
-            architecture: parsed.architecture,
-            descriptionText: parsed.descriptionText,
-            vendor: parsed.vendor,
-            fileSizeBytes: fileSize,
-            parseWarning: parsed.warning
+        let fetched = try await WebOSKeyFetcher.fetchPrivateKey(fromHost: profile.host, port: 9991)
+        try KeychainStore.save(fetched.pem, for: profile.id, kind: .privateKey)
+        if let idx = profiles.firstIndex(where: { $0.id == profile.id }) {
+            profiles[idx].hasStoredKey = true
+            profiles[idx].keyFingerprint = fetched.fingerprint
+            saveJSON(profiles, to: profilesURL)
+        }
+        return WebOSCredentials(
+            host: profile.host,
+            port: profile.port,
+            username: profile.username,
+            privateKeyPEM: fetched.pem,
+            passphrase: pass
         )
+    }
+
+    // MARK: - IPK Packages
+
+    /// Copies and parses an `.ipk` file off the main thread so large packages never stall the UI.
+    func importIPKAsync(from url: URL) async throws -> IPKPackage {
+        let dir = packagesDir
+        let pkg = try await Task.detached(priority: .userInitiated) { () -> IPKPackage in
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+
+            // Strip staging UUID prefix if present (`<UUID>__original.ipk`)
+            let rawName = url.lastPathComponent
+            let origName: String
+            if let range = rawName.range(of: "__"), rawName.distance(from: rawName.startIndex, to: range.lowerBound) == 36 {
+                origName = String(rawName[range.upperBound...])
+            } else {
+                origName = rawName
+            }
+
+            guard origName.lowercased().hasSuffix(".ipk") else {
+                throw WebOSIPKError.invalidIPK("File must have the .ipk extension (got \"\(origName)\").")
+            }
+
+            let safeBase = origName
+                .replacingOccurrences(of: "/", with: "_")
+                .replacingOccurrences(of: " ", with: "_")
+            let localName = "\(Int(Date().timeIntervalSince1970))_\(UUID().uuidString.prefix(6))_\(safeBase)"
+            let dest = dir.appendingPathComponent(localName)
+
+            let fm = FileManager.default
+            try? fm.removeItem(at: dest)
+            try fm.copyItem(at: url, to: dest)
+
+            // Clean up staged / Inbox temporary copies after successfully saving into Documents/Packages
+            let path = url.path
+            if path.contains("/ipk-staging/") || path.contains("/Documents/Inbox/") {
+                try? fm.removeItem(at: url)
+            }
+
+            let attrs = try fm.attributesOfItem(atPath: dest.path)
+            let fileSize = (attrs[.size] as? NSNumber)?.int64Value ?? 0
+
+            let parsed = IPKParser.inspect(fileURL: dest)
+            return IPKPackage(
+                localFilename: localName,
+                originalFilename: origName,
+                packageId: parsed.packageId,
+                displayName: parsed.displayName ?? (origName as NSString).deletingPathExtension,
+                version: parsed.version,
+                architecture: parsed.architecture,
+                descriptionText: parsed.descriptionText,
+                vendor: parsed.vendor,
+                fileSizeBytes: fileSize,
+                parseWarning: parsed.warning
+            )
+        }.value
+
         packages.insert(pkg, at: 0)
         saveJSON(packages, to: packagesURL)
         return pkg
@@ -162,7 +223,7 @@ final class AppStore {
            let list = try? dec.decode([TVProfile].self, from: data) {
             self.profiles = list.map { p in
                 var copy = p
-                copy.hasStoredKey = KeychainStore.load(for: p.id, kind: .privateKey) != nil
+                copy.hasStoredKey = (KeychainStore.load(for: p.id, kind: .privateKey)?.isEmpty == false)
                 return copy
             }
         }

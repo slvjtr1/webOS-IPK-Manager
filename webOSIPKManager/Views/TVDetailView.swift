@@ -116,7 +116,7 @@ struct TVDetailView: View {
             }
         }
         .sheet(isPresented: $showEditSheet) {
-            AddTVView(discovered: nil, existing: profile)
+            AddTVView(discovered: nil, existing: store.profiles.first(where: { $0.id == profile.id }) ?? profile)
         }
         .confirmationDialog(
             "Uninstall App?",
@@ -146,8 +146,14 @@ struct TVDetailView: View {
         actionMessage = nil
         store.tvStatuses[profile.id] = .connecting
         do {
-            let creds = try store.credentials(for: profile)
-            let info = try await InstallCoordinator.probeTV(credentials: creds)
+            let creds = try await store.resolveCredentials(for: profile)
+            let info: DevModeInfo
+            do {
+                info = try await InstallCoordinator.probeTV(credentials: creds)
+            } catch WebOSIPKError.authFailed where !profile.usesPasswordOnly {
+                let freshCreds = try await store.resolveCredentials(for: profile, forceRefreshKey: true)
+                info = try await InstallCoordinator.probeTV(credentials: freshCreds)
+            }
             devInfo = info
             store.markProfileConnected(
                 profile.id,
@@ -155,7 +161,8 @@ struct TVDetailView: View {
                 detail: info.tempFreeSpace.map { "Free \($0)" } ?? "Connected",
                 osVersion: info.osRelease
             )
-            installedApps = (try? await InstallCoordinator.listInstalledApps(credentials: creds)) ?? []
+            let activeCreds = try await store.resolveCredentials(for: profile)
+            installedApps = (try? await InstallCoordinator.listInstalledApps(credentials: activeCreds)) ?? []
         } catch {
             errorMessage = error.localizedDescription
             store.tvStatuses[profile.id] = .failed(error.localizedDescription)
@@ -167,7 +174,7 @@ struct TVDetailView: View {
         errorMessage = nil
         actionMessage = nil
         do {
-            let creds = try store.credentials(for: profile)
+            let creds = try await store.resolveCredentials(for: profile)
             try await InstallCoordinator.launchApp(appId: app.id, credentials: creds)
             actionMessage = "Launched \(app.title) on \(profile.name)."
         } catch {
@@ -179,7 +186,7 @@ struct TVDetailView: View {
         errorMessage = nil
         actionMessage = nil
         do {
-            let creds = try store.credentials(for: profile)
+            let creds = try await store.resolveCredentials(for: profile)
             try await InstallCoordinator.uninstallApp(appId: app.id, credentials: creds)
             installedApps.removeAll { $0.id == app.id }
             actionMessage = "Uninstalled \(app.title)."

@@ -174,7 +174,7 @@ struct InstallSheet: View {
         guard let tv = selectedTV else { return }
         credError = nil
         do {
-            let creds = try store.credentials(for: tv)
+            let creds = try await store.resolveCredentials(for: tv)
             await coordinator.install(
                 package: package,
                 fileURL: store.fileURL(for: package),

@@ -106,6 +106,21 @@ struct TVListView: View {
                 } footer: {
                     Text("Discovery sends standard SSDP multicast queries directly on your local Wi-Fi. No cloud or external server is used.")
                 }
+
+                // Setup Guide
+                Section {
+                    NavigationLink {
+                        DevModeGuideView()
+                    } label: {
+                        Label {
+                            Text("How to download dev manager?")
+                                .foregroundStyle(.primary)
+                        } icon: {
+                            Image(systemName: "questionmark.circle.fill")
+                                .foregroundStyle(AppTheme.accent)
+                        }
+                    }
+                }
             }
             .navigationTitle("TVs")
             .toolbar {
