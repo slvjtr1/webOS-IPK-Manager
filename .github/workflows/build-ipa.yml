@@ -25,7 +25,7 @@ jobs:
           xcrun --sdk iphoneos --show-sdk-version
           swift --version
           if ! command -v xcodegen >/dev/null 2>&1; then
-            brew install xcodegen
+            HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install xcodegen
           fi
           xcodegen --version
 
@@ -40,7 +40,7 @@ jobs:
           xcodebuild -resolvePackageDependencies \
             -project webOSIPKManager.xcodeproj \
             -scheme webOSIPKManager \
-            -clonedSourcePackagesDir "$RUNNER_TEMP/SourcePackages"
+            -clonedSourcePackagesDirPath "$RUNNER_TEMP/SourcePackages"
 
       - name: Build unsigned Release app (arm64, iOS 26.0+)
         run: |
@@ -51,7 +51,7 @@ jobs:
             -configuration Release \
             -sdk iphoneos \
             -arch arm64 \
-            -clonedSourcePackagesDir "$RUNNER_TEMP/SourcePackages" \
+            -clonedSourcePackagesDirPath "$RUNNER_TEMP/SourcePackages" \
             -derivedDataPath "$RUNNER_TEMP/DerivedData" \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
