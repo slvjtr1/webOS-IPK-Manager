@@ -136,7 +136,7 @@ final class WebOSSSHClient {
             sess,
             "session",
             7,
-            UInt32(LIBSSH2_CHANNEL_WINDOW_DEFAULT),
+            UInt32(2 * 1024 * 1024), // LIBSSH2_CHANNEL_WINDOW_DEFAULT
             UInt32(LIBSSH2_CHANNEL_PACKET_DEFAULT),
             nil,
             0
@@ -302,7 +302,7 @@ final class WebOSSSHClient {
             sess,
             "session",
             7,
-            UInt32(LIBSSH2_CHANNEL_WINDOW_DEFAULT),
+            UInt32(2 * 1024 * 1024), // LIBSSH2_CHANNEL_WINDOW_DEFAULT
             UInt32(LIBSSH2_CHANNEL_PACKET_DEFAULT),
             nil,
             0
